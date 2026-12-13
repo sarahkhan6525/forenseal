@@ -1,0 +1,10 @@
+summary of summaries:
+
+analyzed: variants/v3_no_sender_check.spthy
+
+  output:          results/v3_no_sender_check-proved.spthy
+  processing time: 8.43s
+  
+  attack_handover_without_sender_consent (exists-trace): verified (4 steps)
+
+==============================================================================

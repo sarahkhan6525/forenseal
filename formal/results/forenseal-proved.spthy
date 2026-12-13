@@ -1,0 +1,2894 @@
+theory Forenseal begin
+
+// Function signature and definition of the equational theory E
+
+functions: fst/1, pair/2, pk/1, sign/2, snd/1, true/0, verify/3
+equations:
+    fst(<x.1, x.2>) = x.1,
+    snd(<x.1, x.2>) = x.2,
+    verify(sign(x.1, x.2), x.1, pk(x.2)) = true
+
+
+
+
+
+
+
+restriction Equality:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  // safety formula
+
+restriction Inequality:
+  "∀ x #i. (Neq( x, x ) @ #i) ⇒ (⊥)"
+  // safety formula
+
+restriction OnlyOnce:
+  "∀ x #i #j. ((OnlyOnce( x ) @ #i) ∧ (OnlyOnce( x ) @ #j)) ⇒ (#i = #j)"
+  // safety formula
+
+restriction VoteLock:
+  "∀ a fk b1 b2 #i #j.
+    ((Vote( a, fk, b1 ) @ #i) ∧ (Vote( a, fk, b2 ) @ #j)) ⇒ (b1 = b2)"
+  // safety formula
+
+restriction ErasureIsFinal:
+  "∀ a p #u #d.
+    ((UseShare( a, p ) @ #u) ∧ (Destroyed( a, p ) @ #d)) ⇒ (#u < #d)"
+  // safety formula
+
+restriction AtMostOneCompromisedAttestorPerPeriod:
+  "∀ a b p #i #j.
+    ((CompromiseAtt( a, p ) @ #i) ∧ (CompromiseAtt( b, p ) @ #j)) ⇒ (a = b)"
+  // safety formula
+
+rule (modulo E) Setup_KeyPeriod:
+   [ ]
+  --[ KeyPeriod( $p ), OnlyOnce( <'period', $p> ) ]->
+   [
+   !Period( $p ), !Share( '1', $p ), !Share( '2', $p ), !Share( '3', $p ),
+   !Share( '4', $p )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Register_Handler:
+   [ Fr( ~sk ) ]
+  --[ Handler( $H ), OnlyOnce( <'handler', $H> ) ]->
+   [ !Ltk( $H, ~sk ), !Pk( $H, pk(~sk) ), Out( pk(~sk) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_Handler_Key:
+   [ !Ltk( H, sk ) ] --[ RevealHandler( H ) ]-> [ Out( sk ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Compromise_Attestor:
+   [ !Share( a, p ) ]
+  --[ CompromiseAtt( a, p ), UseShare( a, p ) ]->
+   [ !Corrupt( a, p ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Adversary_Partial_Signature:
+   [ !Corrupt( a, p ), In( m ) ]
+  --[ AdvPartial( a, p, m ) ]->
+   [ !Partial( a, p, m ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Destroy_Share:
+   [ !Share( a, p ) ]
+  --[ Destroyed( a, p ), OnlyOnce( <'destroy', a, p> ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Handler_Intake:
+   [ !Ltk( $H, sk ), Fr( ~i ), Fr( ~n ) ]
+  --[ Consent( $H, <'INTAKE', ~i, 'new', 'none', $H, ~n> ), NewItem( ~i )
+  ]->
+   [
+   Out( <<'INTAKE', ~i, 'new', 'none', $H, ~n>, 
+         sign(<'INTAKE', ~i, 'new', 'none', $H, ~n>, sk)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Handler_Send:
+   [ !Ltk( $F, sk ), In( <i, prev, to> ), Fr( ~n ) ]
+  --[ Consent( $F, <'TRANSFER', i, prev, $F, to, ~n> ), Neq( $F, to ) ]->
+   [
+   Out( <<'TRANSFER', i, prev, $F, to, ~n>, 
+         sign(<'TRANSFER', i, prev, $F, to, ~n>, sk)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Handler_Receive:
+   [ !Ltk( $T, sk ), In( <'TRANSFER', i, prev, frm, $T, n> ) ]
+  --[ Consent( $T, <'TRANSFER', i, prev, frm, $T, n> ) ]->
+   [ Out( sign(<'TRANSFER', i, prev, frm, $T, n>, sk) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Attestor_Approve_Intake:
+   [
+   !Share( a, p ), !Pk( to, pkt ),
+   In( <<'INTAKE', i, 'new', 'none', to, n>, st> )
+   ]
+  --[
+  Eq( verify(st, <'INTAKE', i, 'new', 'none', to, n>, pkt), true ),
+  UseShare( a, p ),
+  Vote( a, <i, 'new'>, <'INTAKE', i, 'new', 'none', to, n> ),
+  Approve( a, p, <'INTAKE', i, 'new', 'none', to, n> )
+  ]->
+   [ !Partial( a, p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st> ) ]
+
+  /*
+  rule (modulo AC) Attestor_Approve_Intake:
+     [
+     !Share( a, p ), !Pk( to, pkt ),
+     In( <<'INTAKE', i, 'new', 'none', to, n>, st> )
+     ]
+    --[
+    Eq( z, true ), UseShare( a, p ),
+    Vote( a, <i, 'new'>, <'INTAKE', i, 'new', 'none', to, n> ),
+    Approve( a, p, <'INTAKE', i, 'new', 'none', to, n> )
+    ]->
+     [ !Partial( a, p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st> ) ]
+    variants (modulo AC)
+    1. i     = i.19
+       n     = n.20
+       pkt   = pkt.22
+       st    = st.23
+       to    = to.24
+       z     = verify(st.23, <'INTAKE', i.19, 'new', 'none', to.24, n.20>,
+                      pkt.22)
+    
+    2. i     = i.50
+       n     = n.51
+       pkt   = pk(x.97)
+       st    = sign(<'INTAKE', i.50, 'new', 'none', to.55, n.51>, x.97)
+       to    = to.55
+       z     = true
+  */
+
+rule (modulo E) Attestor_Approve_Transfer:
+   [
+   !Share( a, p ), !Pk( frm, pkf ), !Pk( to, pkt ),
+   In( <<'TRANSFER', i, prev, frm, to, n>, sf, st> )
+   ]
+  --[
+  Eq( verify(sf, <'TRANSFER', i, prev, frm, to, n>, pkf), true ),
+  Eq( verify(st, <'TRANSFER', i, prev, frm, to, n>, pkt), true ),
+  Neq( frm, to ), UseShare( a, p ),
+  Vote( a, <i, prev>, <'TRANSFER', i, prev, frm, to, n> ),
+  Approve( a, p, <'TRANSFER', i, prev, frm, to, n> )
+  ]->
+   [ !Partial( a, p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st> ) ]
+
+  /*
+  rule (modulo AC) Attestor_Approve_Transfer:
+     [
+     !Share( a, p ), !Pk( frm, pkf ), !Pk( to, pkt ),
+     In( <<'TRANSFER', i, prev, frm, to, n>, sf, st> )
+     ]
+    --[
+    Eq( z, true ), Eq( z.1, true ), Neq( frm, to ), UseShare( a, p ),
+    Vote( a, <i, prev>, <'TRANSFER', i, prev, frm, to, n> ),
+    Approve( a, p, <'TRANSFER', i, prev, frm, to, n> )
+    ]->
+     [ !Partial( a, p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st> ) ]
+    variants (modulo AC)
+    1. frm   = frm.26
+       i     = i.27
+       n     = n.28
+       pkf   = pkf.30
+       pkt   = pkt.31
+       prev  = prev.32
+       sf    = sf.33
+       st    = st.34
+       to    = to.35
+       z     = verify(sf.33, <'TRANSFER', i.27, prev.32, frm.26, to.35, n.28>,
+                      pkf.30)
+       z.1   = verify(st.34, <'TRANSFER', i.27, prev.32, frm.26, to.35, n.28>,
+                      pkt.31)
+    
+    2. frm   = frm.35
+       i     = i.36
+       n     = n.37
+       pkf   = pk(x.67)
+       pkt   = pkt.40
+       prev  = prev.41
+       sf    = sign(<'TRANSFER', i.36, prev.41, frm.35, to.44, n.37>, x.67)
+       st    = st.43
+       to    = to.44
+       z     = true
+       z.1   = verify(st.43, <'TRANSFER', i.36, prev.41, frm.35, to.44, n.37>,
+                      pkt.40)
+    
+    3. frm   = frm.36
+       i     = i.37
+       n     = n.38
+       pkf   = pkf.40
+       pkt   = pk(x.69)
+       prev  = prev.42
+       sf    = sf.43
+       st    = sign(<'TRANSFER', i.37, prev.42, frm.36, to.45, n.38>, x.69)
+       to    = to.45
+       z     = verify(sf.43, <'TRANSFER', i.37, prev.42, frm.36, to.45, n.38>,
+                      pkf.40)
+       z.1   = true
+    
+    4. frm   = frm.36
+       i     = i.37
+       n     = n.38
+       pkf   = pk(x.68)
+       pkt   = pk(x.69)
+       prev  = prev.42
+       sf    = sign(<'TRANSFER', i.37, prev.42, frm.36, to.45, n.38>, x.68)
+       st    = sign(<'TRANSFER', i.37, prev.42, frm.36, to.45, n.38>, x.69)
+       to    = to.45
+       z     = true
+       z.1   = true
+  */
+
+rule (modulo E) Combine_123:
+   [ !Partial( '1', p, m ), !Partial( '2', p, m ), !Partial( '3', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Combine_124:
+   [ !Partial( '1', p, m ), !Partial( '2', p, m ), !Partial( '4', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Combine_134:
+   [ !Partial( '1', p, m ), !Partial( '3', p, m ), !Partial( '4', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Combine_234:
+   [ !Partial( '2', p, m ), !Partial( '3', p, m ), !Partial( '4', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Court_Verify_Intake:
+   [ !Seal( p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st> ) ]
+  --[
+  Verified( p, <'INTAKE', i, 'new', 'none', to, n> ),
+  VerifiedStep( p, i, 'new', <'INTAKE', i, 'new', 'none', to, n> )
+  ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Court_Verify_Transfer:
+   [ !Seal( p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st> ) ]
+  --[
+  Verified( p, <'TRANSFER', i, prev, frm, to, n> ),
+  VerifiedStep( p, i, prev, <'TRANSFER', i, prev, frm, to, n> ),
+  VerifiedTransfer( p, <'TRANSFER', i, prev, frm, to, n>, frm, to )
+  ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+lemma exec_intake_sealed:
+  exists-trace
+  "∃ p b #v.
+    ((Verified( p, b ) @ #v) ∧ (¬(∃ a q #c. CompromiseAtt( a, q ) @ #c))) ∧
+    (¬(∃ h #r. RevealHandler( h ) @ #r))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ p b #v.
+  (Verified( p, b ) @ #v)
+ ∧
+  (∀ a q #c. (CompromiseAtt( a, q ) @ #c) ⇒ ⊥) ∧
+  (∀ h #r. (RevealHandler( h ) @ #r) ⇒ ⊥)"
+*/
+simplify
+solve( Verified( p, b ) @ #v )
+  case Court_Verify_Intake
+  solve( !Seal( p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+         ) ▶₀ #v )
+    case Combine_123_case_4
+    solve( !KU( sign(<'INTAKE', i, 'new', 'none', $H, n>, ~sk) ) @ #vk.12 )
+      case Handler_Intake
+      solve( !KU( ~i ) @ #vk.5 )
+        case Handler_Intake
+        solve( !KU( ~n ) @ #vk.12 )
+          case Handler_Intake
+          SOLVED // trace found
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma exec_handover_sealed:
+  exists-trace
+  "∃ p b f t #v.
+    ((VerifiedTransfer( p, b, f, t ) @ #v) ∧
+     (¬(∃ a q #c. CompromiseAtt( a, q ) @ #c))) ∧
+    (¬(∃ h #r. RevealHandler( h ) @ #r))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ p b f t #v.
+  (VerifiedTransfer( p, b, f, t ) @ #v)
+ ∧
+  (∀ a q #c. (CompromiseAtt( a, q ) @ #c) ⇒ ⊥) ∧
+  (∀ h #r. (RevealHandler( h ) @ #r) ⇒ ⊥)"
+*/
+simplify
+solve( !Seal( p, <'seal', <'TRANSFER', i, prev, f, t, n>, sf, st>
+       ) ▶₀ #v )
+  case Combine_123_case_4
+  solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+    case Handler_Send
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.16 )
+      case Handler_Receive
+      solve( !KU( ~n ) @ #vk.16 )
+        case Handler_Send
+        SOLVED // trace found
+      qed
+    qed
+  qed
+qed
+
+lemma exec_sealed_despite_one_compromised_attestor:
+  exists-trace
+  "∃ p b f t a #v #c.
+    (VerifiedTransfer( p, b, f, t ) @ #v) ∧ (CompromiseAtt( a, p ) @ #c)"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ p b f t a #v #c.
+  (VerifiedTransfer( p, b, f, t ) @ #v) ∧ (CompromiseAtt( a, p ) @ #c)"
+*/
+simplify
+solve( !Seal( p, <'seal', <'TRANSFER', i, prev, f, t, n>, sf, st>
+       ) ▶₀ #v )
+  case Combine_123_case_1
+  solve( !Share( '1', $p ) ▶₀ #c )
+    case Setup_KeyPeriod
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        solve( !KU( ~n ) @ #vk.17 )
+          case Handler_Send
+          SOLVED // trace found
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma P1_threshold_unforgeability:
+  all-traces
+  "∀ p b #v.
+    (Verified( p, b ) @ #v) ⇒
+    (∃ a1 a2 #x #y.
+      ((((Approve( a1, p, b ) @ #x) ∧ (Approve( a2, p, b ) @ #y)) ∧
+        (¬(a1 = a2))) ∧
+       (¬(∃ #c. CompromiseAtt( a1, p ) @ #c))) ∧
+      (¬(∃ #c. CompromiseAtt( a2, p ) @ #c)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ p b #v.
+  (Verified( p, b ) @ #v)
+ ∧
+  ∀ a1 a2 #x #y.
+   (Approve( a1, p, b ) @ #x) ∧ (Approve( a2, p, b ) @ #y)
+  ⇒
+   ((a1 = a2) ∨
+    (∃ #c. (CompromiseAtt( a1, p ) @ #c)) ∨
+    (∃ #c. (CompromiseAtt( a2, p ) @ #c)))"
+*/
+simplify
+solve( Verified( p, b ) @ #v )
+  case Court_Verify_Intake
+  solve( !Seal( p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+         ) ▶₀ #v )
+    case Combine_123_case_1
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_123_case_2
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_123_case_3
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+  next
+    case Combine_123_case_4
+    solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '1', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+    qed
+  next
+    case Combine_124_case_1
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_124_case_2
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_124_case_3
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+  next
+    case Combine_124_case_4
+    solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '1', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+    qed
+  next
+    case Combine_134_case_1
+    by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_134_case_2
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_134_case_3
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_134_case_4
+    solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '1', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+    qed
+  next
+    case Combine_234_case_1
+    by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_234_case_2
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_234_case_3
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_234_case_4
+    solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+    qed
+  qed
+next
+  case Court_Verify_Transfer
+  solve( !Seal( p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+         ) ▶₀ #v )
+    case Combine_123_case_1
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_123_case_2
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_123_case_3
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+  next
+    case Combine_123_case_4
+    solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '1', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+    qed
+  next
+    case Combine_124_case_1
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_124_case_2
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_124_case_3
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+  next
+    case Combine_124_case_4
+    solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '1', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+    qed
+  next
+    case Combine_134_case_1
+    by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_134_case_2
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_134_case_3
+    by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_134_case_4
+    solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '1', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '1', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+    qed
+  next
+    case Combine_234_case_1
+    by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_234_case_2
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+  next
+    case Combine_234_case_3
+    by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+              (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+  next
+    case Combine_234_case_4
+    solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+           (∃ #c. (CompromiseAtt( '3', $p ) @ #c)) )
+      case case_1
+      solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+             (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        case case_1
+        solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+               (∃ #c. (CompromiseAtt( '2', $p ) @ #c)) )
+          case case_2
+          by solve( (∃ #c. (CompromiseAtt( '3', $p ) @ #c))  ∥
+                    (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+        qed
+      qed
+    next
+      case case_2
+      by solve( (∃ #c. (CompromiseAtt( '2', $p ) @ #c))  ∥
+                (∃ #c. (CompromiseAtt( '4', $p ) @ #c)) )
+    qed
+  qed
+qed
+
+lemma P2_handover_consent:
+  all-traces
+  "∀ p b f t #v.
+    (((VerifiedTransfer( p, b, f, t ) @ #v) ∧
+      (¬(∃ #r. RevealHandler( f ) @ #r))) ∧
+     (¬(∃ #r. RevealHandler( t ) @ #r))) ⇒
+    ((∃ #x. Consent( f, b ) @ #x) ∧ (∃ #y. Consent( t, b ) @ #y))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ p b f t #v.
+  (VerifiedTransfer( p, b, f, t ) @ #v)
+ ∧
+  (∀ #r. (RevealHandler( f ) @ #r) ⇒ ⊥) ∧
+  (∀ #r. (RevealHandler( t ) @ #r) ⇒ ⊥) ∧
+  (((∀ #x. (Consent( f, b ) @ #x) ⇒ ⊥) ∨
+    (∀ #y. (Consent( t, b ) @ #y) ⇒ ⊥)))"
+*/
+simplify
+solve( (∀ #x. (Consent( f, <'TRANSFER', i, prev, f, t, n> ) @ #x) ⇒ ⊥)  ∥
+       (∀ #y. (Consent( t, <'TRANSFER', i, prev, f, t, n> ) @ #y) ⇒ ⊥) )
+  case case_1
+  solve( !Seal( p, <'seal', <'TRANSFER', i, prev, f, t, n>, sf, st>
+         ) ▶₀ #v )
+    case Combine_123_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      by contradiction /* from formulas */
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+next
+  case case_2
+  solve( !Seal( p, <'seal', <'TRANSFER', i, prev, f, t, n>, sf, st>
+         ) ▶₀ #v )
+    case Combine_123_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.16 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.17 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.16 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.17 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.16 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.17 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_1
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_2
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_3
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.14 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.17 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.19 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.17 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_4
+    solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.13 )
+      case Handler_Receive
+      by contradiction /* from formulas */
+    next
+      case Handler_Send
+      solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, ~n>, ~sk.1) ) @ #vk.16 )
+        case Handler_Receive
+        by contradiction /* from formulas */
+      next
+        case Handler_Send
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~sk.1 ) @ #vk.17 )
+          case Reveal_Handler_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( ~sk ) @ #vk.15 )
+        case Reveal_Handler_Key
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+qed
+
+lemma P3_fork_freedom:
+  all-traces
+  "∀ p i prev b1 b2 #v1 #v2.
+    ((VerifiedStep( p, i, prev, b1 ) @ #v1) ∧
+     (VerifiedStep( p, i, prev, b2 ) @ #v2)) ⇒
+    (b1 = b2)"
+/*
+guarded formula characterizing all counter-examples:
+"∃ p i prev b1 b2 #v1 #v2.
+  (VerifiedStep( p, i, prev, b1 ) @ #v1) ∧
+  (VerifiedStep( p, i, prev, b2 ) @ #v2)
+ ∧
+  ¬(b1 = b2)"
+*/
+simplify
+solve( VerifiedStep( p, i, prev, b1 ) @ #v1 )
+  case Court_Verify_Intake
+  solve( !Seal( p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+         ) ▶₀ #v1 )
+    case Combine_123_case_1
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_123_case_2
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_123_case_3
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_123_case_4
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_124_case_1
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_124_case_2
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_124_case_3
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_124_case_4
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_134_case_1
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_134_case_2
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_134_case_3
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_134_case_4
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_234_case_1
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_234_case_2
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_234_case_3
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  next
+    case Combine_234_case_4
+    solve( VerifiedStep( $p, i, 'new', b2 ) @ #v2 )
+      case Court_Verify_Intake
+      solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p,
+                       <'seal', <'TRANSFER', i, 'new', frm, to, n.1>, sf, st>
+                ) ▶₀ #v2 )
+    qed
+  qed
+next
+  case Court_Verify_Transfer
+  solve( !Seal( p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+         ) ▶₀ #v1 )
+    case Combine_123_case_1
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_2
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_3
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_123_case_4
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_1
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_2
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_3
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_124_case_4
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_1
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_2
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_3
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_134_case_4
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_1
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_2
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_3
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      qed
+    qed
+  next
+    case Combine_234_case_4
+    solve( VerifiedStep( $p, i, prev, b2 ) @ #v2 )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n.1>, st>
+                ) ▶₀ #v2 )
+    next
+      case Court_Verify_Transfer
+      solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n.1>, sf, st>
+             ) ▶₀ #v2 )
+        case Combine_123_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_123_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_124_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_134_case_4
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_1
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_2
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_3
+        by contradiction /* from formulas */
+      next
+        case Combine_234_case_4
+        by contradiction /* from formulas */
+      qed
+    qed
+  qed
+qed
+
+lemma P4a_partials_need_compromise:
+  all-traces
+  "∀ a p m #i.
+    (AdvPartial( a, p, m ) @ #i) ⇒
+    (∃ #c. (CompromiseAtt( a, p ) @ #c) ∧ (#c < #i))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ a p m #i.
+  (AdvPartial( a, p, m ) @ #i)
+ ∧
+  ∀ #c. (CompromiseAtt( a, p ) @ #c) ⇒ ¬(#c < #i)"
+*/
+simplify
+solve( !Corrupt( a, p ) ▶₀ #i )
+  case Compromise_Attestor_case_1
+  by contradiction /* from formulas */
+next
+  case Compromise_Attestor_case_2
+  by contradiction /* from formulas */
+next
+  case Compromise_Attestor_case_3
+  by contradiction /* from formulas */
+next
+  case Compromise_Attestor_case_4
+  by contradiction /* from formulas */
+qed
+
+lemma P4b_erasure:
+  all-traces
+  "∀ a p #d #c.
+    ((Destroyed( a, p ) @ #d) ∧ (CompromiseAtt( a, p ) @ #c)) ⇒ (#c < #d)"
+/*
+guarded formula characterizing all counter-examples:
+"∃ a p #d #c.
+  (Destroyed( a, p ) @ #d) ∧ (CompromiseAtt( a, p ) @ #c) ∧ ¬(#c < #d)"
+*/
+simplify
+by contradiction /* cyclic */
+
+lemma P4c_isolation_across_periods:
+  all-traces
+  "∀ p q b a1 a2 #v #c1 #c2.
+    (((((Verified( p, b ) @ #v) ∧ (CompromiseAtt( a1, p ) @ #c1)) ∧
+       (CompromiseAtt( a2, q ) @ #c2)) ∧
+      (¬(p = q))) ∧
+     (¬(a1 = a2))) ⇒
+    (∃ x #y.
+      ((Approve( x, p, b ) @ #y) ∧ (¬(x = a1))) ∧
+      (¬(∃ #c. CompromiseAtt( x, p ) @ #c)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ p q b a1 a2 #v #c1 #c2.
+  (Verified( p, b ) @ #v) ∧
+  (CompromiseAtt( a1, p ) @ #c1) ∧
+  (CompromiseAtt( a2, q ) @ #c2)
+ ∧
+  (¬(p = q)) ∧
+  (¬(a1 = a2)) ∧
+  (∀ x #y.
+    (Approve( x, p, b ) @ #y)
+   ⇒
+    ((x = a1) ∨ (∃ #c. (CompromiseAtt( x, p ) @ #c))))"
+*/
+simplify
+solve( !Share( a1, p ) ▶₀ #c1 )
+  case Setup_KeyPeriod_case_1
+  solve( !Share( a2, q ) ▶₀ #c2 )
+    case Setup_KeyPeriod_case_1
+    by contradiction /* from formulas */
+  next
+    case Setup_KeyPeriod_case_2
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_3
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_4
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  qed
+next
+  case Setup_KeyPeriod_case_2
+  solve( !Share( a2, q ) ▶₀ #c2 )
+    case Setup_KeyPeriod_case_1
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_2
+    by contradiction /* from formulas */
+  next
+    case Setup_KeyPeriod_case_3
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_4
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  qed
+next
+  case Setup_KeyPeriod_case_3
+  solve( !Share( a2, q ) ▶₀ #c2 )
+    case Setup_KeyPeriod_case_1
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_2
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_3
+    by contradiction /* from formulas */
+  next
+    case Setup_KeyPeriod_case_4
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  qed
+next
+  case Setup_KeyPeriod_case_4
+  solve( !Share( a2, q ) ▶₀ #c2 )
+    case Setup_KeyPeriod_case_1
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_2
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_3
+    solve( Verified( $p, b ) @ #v )
+      case Court_Verify_Intake
+      by solve( !Seal( $p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st>
+                ) ▶₀ #v )
+    next
+      case Court_Verify_Transfer
+      by solve( !Seal( $p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st>
+                ) ▶₀ #v )
+    qed
+  next
+    case Setup_KeyPeriod_case_4
+    by contradiction /* from formulas */
+  qed
+qed
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.8.0
+Maude version 3.1
+Git revision: f172d7f00b1485446a1e7a42dc14623c2189cc42 (with uncommited changes), branch: HEAD
+Compiled at: 2026-10-22 20:08:29.658363446 UTC
+*/
+
+end

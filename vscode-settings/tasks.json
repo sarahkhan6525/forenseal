@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Forenseal: setup (first time)", "type": "shell", "command": "bash ./scripts/setup.sh", "problemMatcher": [] },
+    { "label": "Forenseal: start backend + web", "type": "shell", "command": "bash ./scripts/start.sh", "isBackground": true, "problemMatcher": [] },
+    { "label": "Forenseal: start backend only", "type": "shell", "command": "../.venv/bin/python -m pqcoc.run_all", "options": { "cwd": "${workspaceFolder}/backend" }, "isBackground": true, "problemMatcher": [] },
+    { "label": "Forenseal: start web only", "type": "shell", "command": "npm run dev", "options": { "cwd": "${workspaceFolder}/web" }, "isBackground": true, "problemMatcher": [] },
+    { "label": "Forenseal: run tests", "type": "shell", "command": "bash ./scripts/test.sh", "group": "test", "problemMatcher": [] },
+    { "label": "Forenseal: reset data (new keys, empty database)", "type": "shell", "command": "bash ./scripts/setup.sh --reset", "problemMatcher": [] }
+  ]
+}

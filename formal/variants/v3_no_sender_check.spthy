@@ -1,0 +1,153 @@
+theory Forenseal_V3_no_sender_check
+begin
+
+/*
+  Forenseal: quorum-attested post-quantum custody records - symbolic model.
+
+  Abstractions (formal/README.md maps every rule to the code):
+  * Handler signatures (ML-DSA-65) are ideal signatures (builtin `signing`):
+    unforgeable unless the handler's private key is revealed.
+  * The 3-of-4 threshold ML-DSA-44 seal is modelled as an IDEAL THRESHOLD
+    SIGNATURE FUNCTIONALITY: attestor a holding its share of key period p can
+    issue a partial signature !Partial(a, p, m); a seal on m under the key of
+    period p exists only if partials on m from THREE DISTINCT attestors of p
+    exist (rules Combine_*). This is justified by the unforgeability of the
+    threshold scheme against an adversary holding fewer than t = 3 shares.
+  * The coordinator, the network and every message between parties are the
+    adversary (Dolev-Yao). It may break into ONE attestor per key period
+    (threat model f = 1) and then issue partial signatures on anything with
+    that attestor's share; it may reveal any handler's private key.
+  * At a key change an attestor erases its old share (rule Destroy_Share);
+    a break-in after erasure gives the adversary nothing for that period.
+  * An honest attestor approves an event only if every required handler signed
+    exactly that event, and votes for at most one event per custody state
+    (item, prev), the fork key (restriction VoteLock).
+*/
+
+builtins: signing
+
+// ------------------------------------------------------------ restrictions
+restriction Equality:   "All x y #i. Eq(x, y) @ i ==> x = y"
+restriction Inequality: "All x #i. Neq(x, x) @ i ==> F"
+restriction OnlyOnce:   "All x #i #j. OnlyOnce(x) @ i & OnlyOnce(x) @ j ==> #i = #j"
+
+// An honest attestor never signs two different next steps for the same custody state.
+restriction VoteLock:
+  "All a fk b1 b2 #i #j. Vote(a, fk, b1) @ i & Vote(a, fk, b2) @ j ==> b1 = b2"
+
+// Erasure: once attestor a destroyed its share of period p, that share is never used again
+// (neither by the attestor nor by an adversary breaking in later).
+restriction ErasureIsFinal:
+  "All a p #u #d. UseShare(a, p) @ u & Destroyed(a, p) @ d ==> u < d"
+
+// Threat model f = 1: in each key period at most one attestor is broken into.
+restriction AtMostOneCompromisedAttestorPerPeriod:
+  "All a b p #i #j. CompromiseAtt(a, p) @ i & CompromiseAtt(b, p) @ j ==> a = b"
+
+// ------------------------------------------------------------ setup
+// One committee key per key period; each of the four attestors holds one share.
+rule Setup_KeyPeriod:
+  [ ] --[ KeyPeriod($p), OnlyOnce(<'period', $p>) ]->
+  [ !Period($p), !Share('1', $p), !Share('2', $p), !Share('3', $p), !Share('4', $p) ]
+
+// Handlers (officers, analysts, ...): one personal key each, certified once.
+rule Register_Handler:
+  [ Fr(~sk) ] --[ Handler($H), OnlyOnce(<'handler', $H>) ]->
+  [ !Ltk($H, ~sk), !Pk($H, pk(~sk)), Out(pk(~sk)) ]
+
+// ------------------------------------------------------------ compromise
+rule Reveal_Handler_Key:
+  [ !Ltk(H, sk) ] --[ RevealHandler(H) ]-> [ Out(sk) ]
+
+// Break into attestor a during period p: only possible while its share exists.
+rule Compromise_Attestor:
+  [ !Share(a, p) ] --[ CompromiseAtt(a, p), UseShare(a, p) ]-> [ !Corrupt(a, p) ]
+
+// With a stolen share the adversary can partially sign anything for that attestor.
+rule Adversary_Partial_Signature:
+  [ !Corrupt(a, p), In(m) ] --[ AdvPartial(a, p, m) ]-> [ !Partial(a, p, m) ]
+
+// Key change: the attestor erases its share of the ended period.
+rule Destroy_Share:
+  [ !Share(a, p) ] --[ Destroyed(a, p), OnlyOnce(<'destroy', a, p>) ]-> [ ]
+
+// ------------------------------------------------------------ handlers
+// Seizure: the officer signs the intake of a new item.
+rule Handler_Intake:
+  let body = <'INTAKE', ~i, 'new', 'none', $H, ~n> in
+  [ !Ltk($H, sk), Fr(~i), Fr(~n) ]
+  --[ Consent($H, body), NewItem(~i) ]->
+  [ Out(<body, sign(body, sk)>) ]
+
+// Handover, sender side: the holder signs the release.
+rule Handler_Send:
+  let body = <'TRANSFER', i, prev, $F, to, ~n> in
+  [ !Ltk($F, sk), In(<i, prev, to>), Fr(~n) ]
+  --[ Consent($F, body), Neq($F, to) ]->
+  [ Out(<body, sign(body, sk)>) ]
+
+// Handover, receiver side: the receiver countersigns (after checking the file).
+rule Handler_Receive:
+  let body = <'TRANSFER', i, prev, frm, $T, n> in
+  [ !Ltk($T, sk), In(body) ]
+  --[ Consent($T, body) ]->
+  [ Out(sign(body, sk)) ]
+
+// ------------------------------------------------------------ attestors
+// Honest attestor a approves an intake signed by the receiving handler.
+rule Attestor_Approve_Intake:
+  let body = <'INTAKE', i, 'new', 'none', to, n>
+      msg  = <'seal', body, st> in
+  [ !Share(a, p), !Pk(to, pkt), In(<body, st>) ]
+  --[ Eq(verify(st, body, pkt), true), UseShare(a, p),
+      Vote(a, <i, 'new'>, body), Approve(a, p, body) ]->
+  [ !Partial(a, p, msg) ]
+
+// Honest attestor a approves a handover only if BOTH people signed exactly this event.
+rule Attestor_Approve_Transfer:
+  let body = <'TRANSFER', i, prev, frm, to, n>
+      msg  = <'seal', body, sf, st> in
+  [ !Share(a, p), !Pk(frm, pkf), !Pk(to, pkt), In(<body, sf, st>) ]
+  --[ Eq(verify(st, body, pkt), true), Neq(frm, to), UseShare(a, p),
+      Vote(a, <i, prev>, body), Approve(a, p, body) ]->
+  [ !Partial(a, p, msg) ]
+
+// ------------------------------------------------------------ threshold seal
+// Partials from three DISTINCT attestors of the same period combine into a seal.
+// One rule per 3-subset of {1,2,3,4} (same meaning as "any three distinct
+// attestors", written out to avoid symmetric case splits in the proofs).
+rule Combine_123:
+  [ !Partial('1', p, m), !Partial('2', p, m), !Partial('3', p, m) ] --[ Sealed(p, m) ]-> [ !Seal(p, m), Out(<'seal', p, m>) ]
+rule Combine_124:
+  [ !Partial('1', p, m), !Partial('2', p, m), !Partial('4', p, m) ] --[ Sealed(p, m) ]-> [ !Seal(p, m), Out(<'seal', p, m>) ]
+rule Combine_134:
+  [ !Partial('1', p, m), !Partial('3', p, m), !Partial('4', p, m) ] --[ Sealed(p, m) ]-> [ !Seal(p, m), Out(<'seal', p, m>) ]
+rule Combine_234:
+  [ !Partial('2', p, m), !Partial('3', p, m), !Partial('4', p, m) ] --[ Sealed(p, m) ]-> [ !Seal(p, m), Out(<'seal', p, m>) ]
+
+// ------------------------------------------------------------ court verifier
+// Accepts a record iff it carries a valid seal under the key of period p.
+rule Court_Verify_Intake:
+  let body = <'INTAKE', i, 'new', 'none', to, n>
+      msg  = <'seal', body, st> in
+  [ !Seal(p, msg) ]
+  --[ Verified(p, body), VerifiedStep(p, i, 'new', body) ]->
+  [ ]
+
+rule Court_Verify_Transfer:
+  let body = <'TRANSFER', i, prev, frm, to, n>
+      msg  = <'seal', body, sf, st> in
+  [ !Seal(p, msg) ]
+  --[ Verified(p, body), VerifiedStep(p, i, prev, body), VerifiedTransfer(p, body, frm, to) ]->
+  [ ]
+
+// ============================================================ lemmas
+// Expected to be VERIFIED in this weakened variant: a handover is accepted that the
+// (uncompromised) sender never signed.
+lemma attack_handover_without_sender_consent:
+  exists-trace
+  "Ex p b f t #v. VerifiedTransfer(p, b, f, t) @ v
+     & not (Ex h #r. RevealHandler(h) @ r)
+     & not (Ex #x. Consent(f, b) @ x)"
+
+end

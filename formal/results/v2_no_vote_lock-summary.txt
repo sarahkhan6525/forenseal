@@ -1,0 +1,10 @@
+summary of summaries:
+
+analyzed: variants/v2_no_vote_lock.spthy
+
+  output:          results/v2_no_vote_lock-proved.spthy
+  processing time: 66.73s
+  
+  attack_fork_sealed (exists-trace): verified (12 steps)
+
+==============================================================================

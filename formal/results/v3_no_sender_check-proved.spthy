@@ -1,0 +1,302 @@
+theory Forenseal_V3_no_sender_check begin
+
+// Function signature and definition of the equational theory E
+
+functions: fst/1, pair/2, pk/1, sign/2, snd/1, true/0, verify/3
+equations:
+    fst(<x.1, x.2>) = x.1,
+    snd(<x.1, x.2>) = x.2,
+    verify(sign(x.1, x.2), x.1, pk(x.2)) = true
+
+
+
+
+
+
+
+restriction Equality:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  // safety formula
+
+restriction Inequality:
+  "∀ x #i. (Neq( x, x ) @ #i) ⇒ (⊥)"
+  // safety formula
+
+restriction OnlyOnce:
+  "∀ x #i #j. ((OnlyOnce( x ) @ #i) ∧ (OnlyOnce( x ) @ #j)) ⇒ (#i = #j)"
+  // safety formula
+
+restriction VoteLock:
+  "∀ a fk b1 b2 #i #j.
+    ((Vote( a, fk, b1 ) @ #i) ∧ (Vote( a, fk, b2 ) @ #j)) ⇒ (b1 = b2)"
+  // safety formula
+
+restriction ErasureIsFinal:
+  "∀ a p #u #d.
+    ((UseShare( a, p ) @ #u) ∧ (Destroyed( a, p ) @ #d)) ⇒ (#u < #d)"
+  // safety formula
+
+restriction AtMostOneCompromisedAttestorPerPeriod:
+  "∀ a b p #i #j.
+    ((CompromiseAtt( a, p ) @ #i) ∧ (CompromiseAtt( b, p ) @ #j)) ⇒ (a = b)"
+  // safety formula
+
+rule (modulo E) Setup_KeyPeriod:
+   [ ]
+  --[ KeyPeriod( $p ), OnlyOnce( <'period', $p> ) ]->
+   [
+   !Period( $p ), !Share( '1', $p ), !Share( '2', $p ), !Share( '3', $p ),
+   !Share( '4', $p )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Register_Handler:
+   [ Fr( ~sk ) ]
+  --[ Handler( $H ), OnlyOnce( <'handler', $H> ) ]->
+   [ !Ltk( $H, ~sk ), !Pk( $H, pk(~sk) ), Out( pk(~sk) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_Handler_Key:
+   [ !Ltk( H, sk ) ] --[ RevealHandler( H ) ]-> [ Out( sk ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Compromise_Attestor:
+   [ !Share( a, p ) ]
+  --[ CompromiseAtt( a, p ), UseShare( a, p ) ]->
+   [ !Corrupt( a, p ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Adversary_Partial_Signature:
+   [ !Corrupt( a, p ), In( m ) ]
+  --[ AdvPartial( a, p, m ) ]->
+   [ !Partial( a, p, m ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Destroy_Share:
+   [ !Share( a, p ) ]
+  --[ Destroyed( a, p ), OnlyOnce( <'destroy', a, p> ) ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Handler_Intake:
+   [ !Ltk( $H, sk ), Fr( ~i ), Fr( ~n ) ]
+  --[ Consent( $H, <'INTAKE', ~i, 'new', 'none', $H, ~n> ), NewItem( ~i )
+  ]->
+   [
+   Out( <<'INTAKE', ~i, 'new', 'none', $H, ~n>, 
+         sign(<'INTAKE', ~i, 'new', 'none', $H, ~n>, sk)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Handler_Send:
+   [ !Ltk( $F, sk ), In( <i, prev, to> ), Fr( ~n ) ]
+  --[ Consent( $F, <'TRANSFER', i, prev, $F, to, ~n> ), Neq( $F, to ) ]->
+   [
+   Out( <<'TRANSFER', i, prev, $F, to, ~n>, 
+         sign(<'TRANSFER', i, prev, $F, to, ~n>, sk)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Handler_Receive:
+   [ !Ltk( $T, sk ), In( <'TRANSFER', i, prev, frm, $T, n> ) ]
+  --[ Consent( $T, <'TRANSFER', i, prev, frm, $T, n> ) ]->
+   [ Out( sign(<'TRANSFER', i, prev, frm, $T, n>, sk) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Attestor_Approve_Intake:
+   [
+   !Share( a, p ), !Pk( to, pkt ),
+   In( <<'INTAKE', i, 'new', 'none', to, n>, st> )
+   ]
+  --[
+  Eq( verify(st, <'INTAKE', i, 'new', 'none', to, n>, pkt), true ),
+  UseShare( a, p ),
+  Vote( a, <i, 'new'>, <'INTAKE', i, 'new', 'none', to, n> ),
+  Approve( a, p, <'INTAKE', i, 'new', 'none', to, n> )
+  ]->
+   [ !Partial( a, p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st> ) ]
+
+  /*
+  rule (modulo AC) Attestor_Approve_Intake:
+     [
+     !Share( a, p ), !Pk( to, pkt ),
+     In( <<'INTAKE', i, 'new', 'none', to, n>, st> )
+     ]
+    --[
+    Eq( z, true ), UseShare( a, p ),
+    Vote( a, <i, 'new'>, <'INTAKE', i, 'new', 'none', to, n> ),
+    Approve( a, p, <'INTAKE', i, 'new', 'none', to, n> )
+    ]->
+     [ !Partial( a, p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st> ) ]
+    variants (modulo AC)
+    1. i     = i.19
+       n     = n.20
+       pkt   = pkt.22
+       st    = st.23
+       to    = to.24
+       z     = verify(st.23, <'INTAKE', i.19, 'new', 'none', to.24, n.20>,
+                      pkt.22)
+    
+    2. i     = i.50
+       n     = n.51
+       pkt   = pk(x.97)
+       st    = sign(<'INTAKE', i.50, 'new', 'none', to.55, n.51>, x.97)
+       to    = to.55
+       z     = true
+  */
+
+rule (modulo E) Attestor_Approve_Transfer:
+   [
+   !Share( a, p ), !Pk( frm, pkf ), !Pk( to, pkt ),
+   In( <<'TRANSFER', i, prev, frm, to, n>, sf, st> )
+   ]
+  --[
+  Eq( verify(st, <'TRANSFER', i, prev, frm, to, n>, pkt), true ),
+  Neq( frm, to ), UseShare( a, p ),
+  Vote( a, <i, prev>, <'TRANSFER', i, prev, frm, to, n> ),
+  Approve( a, p, <'TRANSFER', i, prev, frm, to, n> )
+  ]->
+   [ !Partial( a, p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st> ) ]
+
+  /*
+  rule (modulo AC) Attestor_Approve_Transfer:
+     [
+     !Share( a, p ), !Pk( frm, pkf ), !Pk( to, pkt ),
+     In( <<'TRANSFER', i, prev, frm, to, n>, sf, st> )
+     ]
+    --[
+    Eq( z, true ), Neq( frm, to ), UseShare( a, p ),
+    Vote( a, <i, prev>, <'TRANSFER', i, prev, frm, to, n> ),
+    Approve( a, p, <'TRANSFER', i, prev, frm, to, n> )
+    ]->
+     [ !Partial( a, p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st> ) ]
+    variants (modulo AC)
+    1. frm   = frm.25
+       i     = i.26
+       n     = n.27
+       pkt   = pkt.30
+       prev  = prev.31
+       st    = st.33
+       to    = to.34
+       z     = verify(st.33, <'TRANSFER', i.26, prev.31, frm.25, to.34, n.27>,
+                      pkt.30)
+    
+    2. frm   = frm.34
+       i     = i.35
+       n     = n.36
+       pkt   = pk(x.65)
+       prev  = prev.40
+       st    = sign(<'TRANSFER', i.35, prev.40, frm.34, to.43, n.36>, x.65)
+       to    = to.43
+       z     = true
+  */
+
+rule (modulo E) Combine_123:
+   [ !Partial( '1', p, m ), !Partial( '2', p, m ), !Partial( '3', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Combine_124:
+   [ !Partial( '1', p, m ), !Partial( '2', p, m ), !Partial( '4', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Combine_134:
+   [ !Partial( '1', p, m ), !Partial( '3', p, m ), !Partial( '4', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Combine_234:
+   [ !Partial( '2', p, m ), !Partial( '3', p, m ), !Partial( '4', p, m ) ]
+  --[ Sealed( p, m ) ]->
+   [ !Seal( p, m ), Out( <'seal', p, m> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Court_Verify_Intake:
+   [ !Seal( p, <'seal', <'INTAKE', i, 'new', 'none', to, n>, st> ) ]
+  --[
+  Verified( p, <'INTAKE', i, 'new', 'none', to, n> ),
+  VerifiedStep( p, i, 'new', <'INTAKE', i, 'new', 'none', to, n> )
+  ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Court_Verify_Transfer:
+   [ !Seal( p, <'seal', <'TRANSFER', i, prev, frm, to, n>, sf, st> ) ]
+  --[
+  Verified( p, <'TRANSFER', i, prev, frm, to, n> ),
+  VerifiedStep( p, i, prev, <'TRANSFER', i, prev, frm, to, n> ),
+  VerifiedTransfer( p, <'TRANSFER', i, prev, frm, to, n>, frm, to )
+  ]->
+   [ ]
+
+  /* has exactly the trivial AC variant */
+
+lemma attack_handover_without_sender_consent:
+  exists-trace
+  "∃ p b f t #v.
+    ((VerifiedTransfer( p, b, f, t ) @ #v) ∧
+     (¬(∃ h #r. RevealHandler( h ) @ #r))) ∧
+    (¬(∃ #x. Consent( f, b ) @ #x))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ p b f t #v.
+  (VerifiedTransfer( p, b, f, t ) @ #v)
+ ∧
+  (∀ h #r. (RevealHandler( h ) @ #r) ⇒ ⊥) ∧
+  (∀ #x. (Consent( f, b ) @ #x) ⇒ ⊥)"
+*/
+simplify
+solve( !Seal( p, <'seal', <'TRANSFER', i, prev, f, t, n>, sf, st>
+       ) ▶₀ #v )
+  case Combine_123_case_1
+  solve( !KU( sign(<'TRANSFER', i, prev, $H, $H.1, n>, ~sk) ) @ #vk.15 )
+    case Handler_Receive
+    SOLVED // trace found
+  qed
+qed
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.8.0
+Maude version 3.1
+Git revision: f172d7f00b1485446a1e7a42dc14623c2189cc42 (with uncommited changes), branch: HEAD
+Compiled at: 2026-10-22 20:08:29.658363446 UTC
+*/
+
+end

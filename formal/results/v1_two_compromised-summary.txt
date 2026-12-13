@@ -1,0 +1,11 @@
+summary of summaries:
+
+analyzed: variants/v1_two_compromised.spthy
+
+  output:          results/v1_two_compromised-proved.spthy
+  processing time: 95.16s
+  
+  attack_fork_sealed (exists-trace): verified (12 steps)
+  attack_record_without_two_honest_approvals (exists-trace): verified (9 steps)
+
+==============================================================================

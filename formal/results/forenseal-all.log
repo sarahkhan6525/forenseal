@@ -1,0 +1,23 @@
+maude tool: 'maude'
+ checking version: 3.1. OK.
+OK.
+
+==============================================================================
+summary of summaries:
+
+analyzed: forenseal.spthy
+
+  output:          results/forenseal-proved.spthy
+  processing time: 50.17s
+  
+  exec_intake_sealed (exists-trace): verified (7 steps)
+  exec_handover_sealed (exists-trace): verified (6 steps)
+  exec_sealed_despite_one_compromised_attestor (exists-trace): verified (7 steps)
+  P1_threshold_unforgeability (all-traces): verified (68 steps)
+  P2_handover_consent (all-traces): verified (228 steps)
+  P3_fork_freedom (all-traces): verified (396 steps)
+  P4a_partials_need_compromise (all-traces): verified (6 steps)
+  P4b_erasure (all-traces): verified (2 steps)
+  P4c_isolation_across_periods (all-traces): verified (46 steps)
+
+==============================================================================

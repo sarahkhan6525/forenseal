@@ -1,0 +1,29 @@
+# keys, key shares and lab data: never publish
+data/
+kits/
+nodes/
+*.pqkit
+.env
+
+# build output and dependencies
+bin/
+.venv/
+__pycache__/
+*.pyc
+web/node_modules/
+web/dist/
+
+# large or private material
+test-images/
+evidence-samples/
+bench-results/
+bench-results-OLD/
+paper/
+paper-fsidi/
+paper-jisa/
+paper-sncs/
+CHECKLIST.md
+
+# editor and OS files
+.vscode/
+.DS_Store
